@@ -1,6 +1,12 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { homePageMarkdown, homePageMarkdownTokens } from '../lib/markdown'
 
-import { homePageMarkdown, homePageMarkdownTokens } from '@/lib/markdown'
+interface AssetsBinding {
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>
+}
+
+interface Env {
+  ASSETS: AssetsBinding
+}
 
 const homeLinkHeaders = [
   '</.well-known/api-catalog>; rel="api-catalog"',
@@ -13,47 +19,55 @@ const homeLinkHeaders = [
 
 const HOME_PATHS = ['/', '/index', '/index.html']
 
-export function middleware(request: NextRequest) {
-  if (!HOME_PATHS.includes(request.nextUrl.pathname)) {
-    return NextResponse.next()
-  }
+const worker = {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url)
 
-  const acceptHeader = (request.headers.get('accept') || '').toLowerCase()
-  const markdownPreference = getQuality(acceptHeader, 'text/markdown', { allowFullWildcard: false })
-  const htmlPreference = Math.max(
-    getQuality(acceptHeader, 'text/html'),
-    getQuality(acceptHeader, 'application/xhtml+xml'),
-    getQuality(acceptHeader, '*/*')
-  )
-  const wantsMarkdown = markdownPreference > 0 && markdownPreference >= htmlPreference
+    if (!HOME_PATHS.includes(url.pathname)) {
+      return env.ASSETS.fetch(request)
+    }
 
-  if (wantsMarkdown) {
-    const markdownResponse = new NextResponse(homePageMarkdown, {
-      status: 200,
-      headers: {
+    const acceptHeader = (request.headers.get('accept') || '').toLowerCase()
+    const markdownPreference = getQuality(acceptHeader, 'text/markdown', { allowFullWildcard: false })
+    const htmlPreference = Math.max(
+      getQuality(acceptHeader, 'text/html'),
+      getQuality(acceptHeader, 'application/xhtml+xml'),
+      getQuality(acceptHeader, '*/*')
+    )
+    const wantsMarkdown = markdownPreference > 0 && markdownPreference >= htmlPreference
+
+    if (wantsMarkdown) {
+      const headers = new Headers({
         'Content-Type': 'text/markdown; charset=utf-8',
         'X-Markdown-Tokens': homePageMarkdownTokens,
         Vary: 'Accept',
-      },
+      })
+      applyLinkHeaders(headers)
+
+      return new Response(homePageMarkdown, {
+        status: 200,
+        headers,
+      })
+    }
+
+    const assetResponse = await env.ASSETS.fetch(request)
+    const headers = new Headers(assetResponse.headers)
+    applyLinkHeaders(headers)
+    headers.set('Vary', appendVary(headers.get('Vary'), 'Accept'))
+
+    return new Response(assetResponse.body, {
+      status: assetResponse.status,
+      statusText: assetResponse.statusText,
+      headers,
     })
-
-    applyLinkHeaders(markdownResponse)
-    return markdownResponse
-  }
-
-  const response = NextResponse.next()
-  applyLinkHeaders(response)
-  response.headers.set('Vary', appendVary(response.headers.get('Vary'), 'Accept'))
-  return response
+  },
 }
 
-export const config = {
-  matcher: ['/', '/index', '/index.html'],
-}
+export default worker
 
-function applyLinkHeaders(response: NextResponse) {
+function applyLinkHeaders(headers: Headers) {
   homeLinkHeaders.forEach((value) => {
-    response.headers.append('Link', value)
+    headers.append('Link', value)
   })
 }
 

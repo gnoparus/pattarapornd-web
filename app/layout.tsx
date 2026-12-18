@@ -3,8 +3,6 @@ import './globals.css'
 import { DOCTOR_NAME_EN, DOCTOR_NAME_TH } from '@/lib/profile'
 import { SITE_URL } from '@/lib/site'
 import SchemaMarkup from '@/components/SchemaMarkup'
-import { Analytics } from '@vercel/analytics/next'
-import { SpeedInsights } from '@vercel/speed-insights/next'
 import { MotionConfig } from 'framer-motion'
 
 export const metadata: Metadata = {
@@ -66,8 +64,6 @@ export default function RootLayout({
           <SchemaMarkup />
           {children}
         </MotionConfig>
-        <Analytics />
-        <SpeedInsights />
       </body>
     </html>
   )
